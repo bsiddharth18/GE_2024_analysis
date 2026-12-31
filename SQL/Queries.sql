@@ -210,3 +210,139 @@ SELECT
 FROM state_dominance
 WHERE national_contribution < 8;
 
+# State with low average distributed vote share 
+SELECT 
+	State,
+    COUNT(*) AS seats
+FROM ge_2024_results 
+WHERE Percentage_of_Votes < 35 AND Result LIKE '%Won%'
+GROUP BY State
+;
+
+
+SELECT
+    State,
+    Party,
+    COUNT(*) AS Seats_Won,
+    ROUND(AVG(Percentage_of_Votes), 2)
+        AS Avg_Winner_Vote_Share
+FROM ge_2024_results
+WHERE State = 'Punjab'
+AND Result LIKE '%Won%'
+GROUP BY State, Party
+ORDER BY Seats_Won DESC;
+
+WITH Ranked_Candidates AS (
+    SELECT
+        State,
+        Constituency,
+        Candidate,
+        Party,
+        Total_Votes,
+        Percentage_of_Votes,
+        DENSE_RANK() OVER (
+            PARTITION BY Constituency
+            ORDER BY Total_Votes DESC
+        ) AS Candidate_Rank
+    FROM ge_2024_results
+    WHERE State = 'Punjab'
+)
+
+SELECT *
+FROM Ranked_Candidates
+WHERE Candidate_Rank <= 3
+ORDER BY Constituency, Candidate_Rank;
+
+SELECT 
+	Party,
+    SUM(Total_Votes) AS Total_votes,
+    COUNT(CASE WHEN Result LIKE '%Won%' THEN 1 END) AS Total_seats
+FROM ge_2024_results
+WHERE State = 'Punjab'
+GROUP BY Party
+ORDER BY SUM(Total_Votes) DESC
+;
+
+# Scenario 1 SAD & BJP Alliance
+
+# CREATE TEMPORARY TABLE  punjab_case
+WITH constituency_analysis AS (
+    SELECT
+        Constituency,
+
+        SUM(CASE
+            WHEN Party = 'Bharatiya Janata Party'
+            THEN Total_Votes ELSE 0
+        END) AS BJP_Votes,
+
+        SUM(CASE
+            WHEN Party = 'Shiromani Akali Dal'
+            THEN Total_Votes ELSE 0
+        END) AS SAD_Votes,
+
+        MAX(CASE
+            WHEN Result LIKE '%Won%'
+            THEN Party
+        END) AS Actual_Winner,
+
+        MAX(CASE
+            WHEN Result LIKE '%Won%'
+            THEN Total_Votes
+        END) AS Actual_Winner_Votes
+
+    FROM GE_2024_Results
+    WHERE State = 'Punjab'
+    GROUP BY Constituency
+)
+SELECT
+    Constituency,
+    BJP_Votes,
+    SAD_Votes,
+
+    BJP_Votes + SAD_Votes AS Combined_BJP_SAD_Votes,
+
+    Actual_Winner,
+    Actual_Winner_Votes,
+
+    (BJP_Votes + SAD_Votes) - Actual_Winner_Votes
+        AS Vote_Difference,
+
+    CASE
+        WHEN BJP_Votes + SAD_Votes > Actual_Winner_Votes
+        THEN 'Hypothetical BJP-SAD Win'
+        ELSE 'Actual Winner Retains Seat'
+    END AS Hypothetical_Result
+
+FROM constituency_analysis
+ORDER BY Vote_Difference DESC;
+
+
+SELECT
+    Party,
+    Total_votes,
+    ROUND(Total_votes * 100.0 / SUM(Total_votes) OVER(), 2) AS vote_share,
+    total_seats,
+    ROUND(total_seats * 100.0 / SUM(total_seats) OVER(), 2) AS seat_share
+FROM (
+    SELECT
+        Party,
+        SUM(Total_Votes) AS Total_votes,
+        COUNT(CASE WHEN Result LIKE '%Won%' THEN 1 END) AS total_seats
+    FROM ge_2024_results
+    WHERE State = 'Uttar Pradesh'
+    GROUP BY Party
+) t
+ORDER BY vote_share DESC;
+
+SELECT
+	Constituency,
+    Actual_Winner,
+    Actual_Winner_Votes,
+    Combined_BJP_SAD_Votes,
+    CASE
+		WHEN Vote_Difference > 10000 THEN 'BJP-SAD Win'
+        ELSE Actual_Winner
+	END AS Hypothetical_result
+FROM punjab_case;
+
+select * from punjab_case limit 10;
